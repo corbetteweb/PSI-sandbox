@@ -1,12 +1,22 @@
 package io.github.corbetteweb.psisandbox.service;
 
-import io.github.corbetteweb.psisandbox.api.HelloController.HelloResponse;
+import java.util.Optional;
+
+import org.springframework.boot.info.BuildProperties;
 import org.springframework.stereotype.Service;
 
 @Service
 public class HelloService {
 
-    public HelloResponse hello() {
-        return new HelloResponse("psi-sandbox", "ok", "0.1.0-SNAPSHOT");
+    private static final String UNKNOWN_VERSION = "unknown";
+
+    private final String version;
+
+    public HelloService(Optional<BuildProperties> buildProperties) {
+        this.version = buildProperties.map(BuildProperties::getVersion).orElse(UNKNOWN_VERSION);
+    }
+
+    public HelloInfo hello() {
+        return new HelloInfo("psi-sandbox", "ok", version);
     }
 }

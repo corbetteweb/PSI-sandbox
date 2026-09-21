@@ -26,11 +26,11 @@ The Java package namespace is `io.github.corbetteweb.psisandbox`, keeping this p
 
 ## Run locally
 
-Prerequisites: JDK 25 and Maven 3.6.3+.
+Prerequisites: JDK 25. Maven itself is pinned and fetched automatically by the wrapper below.
 
 ```bash
-mvn verify
-mvn spring-boot:run
+./mvnw verify
+./mvnw spring-boot:run
 ```
 
 Then:
@@ -53,7 +53,7 @@ Expected hello response:
 ## Package and run
 
 ```bash
-mvn clean package
+./mvnw clean package
 java -jar target/psi-sandbox-0.1.0-SNAPSHOT.jar
 ```
 

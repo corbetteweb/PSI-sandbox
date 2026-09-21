@@ -8,6 +8,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.info.BuildProperties;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
@@ -16,6 +18,9 @@ class PsiSandboxApplicationTests {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    BuildProperties buildProperties;
 
     private final HttpClient client = HttpClient.newHttpClient();
 
@@ -27,7 +32,7 @@ class PsiSandboxApplicationTests {
         assertThat(response.body())
                 .contains("\"service\":\"psi-sandbox\"")
                 .contains("\"status\":\"ok\"")
-                .contains("\"version\":\"0.1.0-SNAPSHOT\"");
+                .contains("\"version\":\"" + buildProperties.getVersion() + "\"");
     }
 
     @Test
