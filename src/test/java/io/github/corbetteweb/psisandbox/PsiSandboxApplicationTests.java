@@ -88,7 +88,7 @@ class PsiSandboxApplicationTests {
 
         var prometheus = get("/actuator/prometheus");
         assertThat(prometheus.statusCode()).isEqualTo(200);
-        assertThat(prometheus.body()).contains("psi_widget_created_total");
+        assertThat(prometheus.body()).contains("psi_widget_total");
 
         assertThat(tracer).isNotNull();
     }
