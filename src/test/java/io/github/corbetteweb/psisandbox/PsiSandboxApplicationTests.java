@@ -36,6 +36,23 @@ class PsiSandboxApplicationTests {
     }
 
     @Test
+    void widgetEndpointPersistsAndReadsData() throws Exception {
+        var created = post("/api/widgets", "{\"name\":\"Walking Skeleton Widget\"}");
+
+        assertThat(created.statusCode()).isEqualTo(201);
+        assertThat(created.headers().firstValue("Location"))
+                .hasValueSatisfying(location -> assertThat(location).startsWith("/api/widgets/"));
+        assertThat(created.body())
+                .contains("\"name\":\"Walking Skeleton Widget\"")
+                .contains("\"id\":");
+
+        var widgets = get("/api/widgets");
+
+        assertThat(widgets.statusCode()).isEqualTo(200);
+        assertThat(widgets.body()).contains("\"name\":\"Walking Skeleton Widget\"");
+    }
+
+    @Test
     void actuatorHealthIsUp() throws Exception {
         var response = get("/actuator/health");
 
@@ -47,6 +64,16 @@ class PsiSandboxApplicationTests {
         var request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + port + path))
                 .GET()
+                .build();
+
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> post(String path, String json) throws Exception {
+        var request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + path))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json))
                 .build();
 
         return client.send(request, HttpResponse.BodyHandlers.ofString());
