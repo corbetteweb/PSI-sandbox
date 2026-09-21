@@ -1,0 +1,15 @@
+spring:
+  application:
+    name: psi-sandbox
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+server:
+  shutdown: graceful
