@@ -53,6 +53,27 @@ class PsiSandboxApplicationTests {
     }
 
     @Test
+    void widgetEndpointRejectsInvalidRequests() throws Exception {
+        var response = post("/api/widgets", "{\"name\":\"   \"}");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body())
+                .contains("\"title\":\"Request validation failed\"")
+                .contains("\"name\":\"name is required\"");
+    }
+
+    @Test
+    void openApiContractIsPublished() throws Exception {
+        var response = get("/v3/api-docs");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body())
+                .contains("\"openapi\":")
+                .contains("/api/widgets")
+                .contains("CreateWidgetRequest");
+    }
+
+    @Test
     void actuatorHealthIsUp() throws Exception {
         var response = get("/actuator/health");
 
