@@ -24,7 +24,7 @@ The Java package namespace is `io.github.corbetteweb.psisandbox`, keeping this p
 ## What the skeleton proves
 
 1. The application boots.
-2. `GET /api/hello` exercises a basic HTTP vertical slice.
+2. `GET /api/hello` outputs **Hello world** while also returning service/status/version metadata.
 3. `POST /api/widgets` and `GET /api/widgets` exercise HTTP → validation → service → JPA repository → H2 persistence.
 4. Invalid widget requests return HTTP 400 Problem Details with field-level errors.
 5. `GET /v3/api-docs` publishes the generated OpenAPI contract and Swagger UI is available under `/swagger-ui/`.
@@ -56,6 +56,17 @@ curl http://localhost:8080/v3/api-docs
 curl http://localhost:8080/actuator/health
 curl http://localhost:8080/actuator/metrics/psi.widget.created
 curl http://localhost:8080/actuator/prometheus
+```
+
+The hello endpoint returns a payload like:
+
+```json
+{
+  "message": "Hello world",
+  "service": "psi-sandbox",
+  "status": "ok",
+  "version": "0.1.0-SNAPSHOT"
+}
 ```
 
 Open Swagger UI at `http://localhost:8080/swagger-ui/index.html`.

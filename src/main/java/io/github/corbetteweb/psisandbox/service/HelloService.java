@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 public class HelloService {
 
     private static final String UNKNOWN_VERSION = "unknown";
+    private static final String MESSAGE = "Hello world";
 
     private final String version;
 
@@ -17,6 +18,6 @@ public class HelloService {
     }
 
     public HelloInfo hello() {
-        return new HelloInfo("psi-sandbox", "ok", version);
+        return new HelloInfo(MESSAGE, "psi-sandbox", "ok", version);
     }
 }

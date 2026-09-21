@@ -6,4 +6,4 @@ package io.github.corbetteweb.psisandbox.service;
  * Deliberately independent of any web-layer DTO so the service can be
  * reused by non-HTTP callers without pulling in {@code api} package types.
  */
-public record HelloInfo(String service, String status, String version) {}
+public record HelloInfo(String message, String service, String status, String version) {}

@@ -29,11 +29,12 @@ class PsiSandboxApplicationTests {
     private final HttpClient client = HttpClient.newHttpClient();
 
     @Test
-    void helloEndpointCompletesTheVerticalSlice() throws Exception {
+    void helloEndpointOutputsHelloWorld() throws Exception {
         var response = get("/api/hello");
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body())
+                .contains("\"message\":\"Hello world\"")
                 .contains("\"service\":\"psi-sandbox\"")
                 .contains("\"status\":\"ok\"")
                 .contains("\"version\":\"" + buildProperties.getVersion() + "\"");

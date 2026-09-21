@@ -19,8 +19,8 @@ public class HelloController {
     @GetMapping("/hello")
     public HelloResponse hello() {
         HelloInfo info = helloService.hello();
-        return new HelloResponse(info.service(), info.status(), info.version());
+        return new HelloResponse(info.message(), info.service(), info.status(), info.version());
     }
 
-    public record HelloResponse(String service, String status, String version) {}
+    public record HelloResponse(String message, String service, String status, String version) {}
 }
