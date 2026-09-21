@@ -25,3 +25,6 @@ jobs:
 
       - name: Verify
         run: mvn --batch-mode --update-snapshots verify
+
+      - name: Build Docker image
+        run: docker build -t psi-sandbox:ci .
