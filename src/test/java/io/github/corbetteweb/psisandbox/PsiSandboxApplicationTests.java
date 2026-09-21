@@ -7,6 +7,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 
+import io.micrometer.tracing.Tracer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.info.BuildProperties;
@@ -21,6 +22,9 @@ class PsiSandboxApplicationTests {
 
     @Autowired
     BuildProperties buildProperties;
+
+    @Autowired
+    Tracer tracer;
 
     private final HttpClient client = HttpClient.newHttpClient();
 
@@ -71,6 +75,22 @@ class PsiSandboxApplicationTests {
                 .contains("\"openapi\":")
                 .contains("/api/widgets")
                 .contains("CreateWidgetRequest");
+    }
+
+    @Test
+    void observabilityBaselineExposesMetricsAndTracing() throws Exception {
+        var created = post("/api/widgets", "{\"name\":\"Observable Widget\"}");
+        assertThat(created.statusCode()).isEqualTo(201);
+
+        var metric = get("/actuator/metrics/psi.widget.created");
+        assertThat(metric.statusCode()).isEqualTo(200);
+        assertThat(metric.body()).contains("\"name\":\"psi.widget.created\"");
+
+        var prometheus = get("/actuator/prometheus");
+        assertThat(prometheus.statusCode()).isEqualTo(200);
+        assertThat(prometheus.body()).contains("psi_widget_created_total");
+
+        assertThat(tracer).isNotNull();
     }
 
     @Test

@@ -1,6 +1,6 @@
 # PSI Sandbox
 
-A deliberately small Java walking skeleton: enough code to prove that the application can build, test, start, validate requests, publish an API contract, persist data, expose health, and run through CI/container packaging.
+A deliberately small Java walking skeleton that proves build, test, HTTP, validation, API documentation, persistence, observability, CI, and container packaging end to end.
 
 ## Baseline
 
@@ -11,7 +11,10 @@ A deliberately small Java walking skeleton: enough code to prove that the applic
 - Spring Data JPA
 - H2 in-memory database
 - OpenAPI 3 / Swagger UI through springdoc
-- Spring Boot Actuator
+- Spring Boot Actuator + Micrometer
+- Prometheus metrics
+- OpenTelemetry tracing foundation
+- Structured JSON logging
 - JUnit 5 / Spring Boot Test
 - GitHub Actions
 - Docker
@@ -26,8 +29,11 @@ The Java package namespace is `io.github.corbetteweb.psisandbox`, keeping this p
 4. Invalid widget requests return HTTP 400 Problem Details with field-level errors.
 5. `GET /v3/api-docs` publishes the generated OpenAPI contract and Swagger UI is available under `/swagger-ui/`.
 6. `GET /actuator/health` exposes operational health.
-7. Unit and integration tests run through the pinned Maven wrapper.
-8. CI verifies the application and builds the Docker image.
+7. `GET /actuator/metrics` and `GET /actuator/prometheus` expose Micrometer metrics, including the custom `psi.widget.created` counter.
+8. Widget creation is wrapped in a Micrometer Observation, providing a tracing instrumentation point.
+9. Console logs use Spring Boot's Logstash-compatible structured JSON format.
+10. Unit and integration tests run through the pinned Maven wrapper.
+11. CI verifies the application and builds the Docker image.
 
 ## Run locally
 
@@ -48,9 +54,19 @@ curl -X POST http://localhost:8080/api/widgets \
 curl http://localhost:8080/api/widgets
 curl http://localhost:8080/v3/api-docs
 curl http://localhost:8080/actuator/health
+curl http://localhost:8080/actuator/metrics/psi.widget.created
+curl http://localhost:8080/actuator/prometheus
 ```
 
 Open Swagger UI at `http://localhost:8080/swagger-ui/index.html`.
+
+## Observability note
+
+The sandbox enables an OpenTelemetry tracer and instruments Widget creation through Micrometer Observation, but OTLP trace/log export is intentionally disabled until there is a real collector endpoint. Prometheus metrics remain locally scrapeable, and structured JSON logs are emitted to the console.
+
+## Persistence note
+
+H2 is intentionally in-memory and the schema is created/dropped with the application. It proves the persistence path without pretending to be a production database strategy.
 
 ## Package and run
 
@@ -65,10 +81,6 @@ java -jar target/psi-sandbox-0.1.0-SNAPSHOT.jar
 docker build -t psi-sandbox .
 docker run --rm -p 8080:8080 psi-sandbox
 ```
-
-## Persistence note
-
-H2 is intentionally in-memory and the schema is created/dropped with the application. It proves the persistence path without pretending to be a production database strategy.
 
 ## Walking-skeleton rule
 
