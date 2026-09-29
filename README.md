@@ -33,7 +33,7 @@ The Java package namespace is `io.github.corbetteweb.psisandbox`, keeping this p
 8. Widget creation is wrapped in a Micrometer Observation, providing a tracing instrumentation point.
 9. Console logs use Spring Boot's Logstash-compatible structured JSON format.
 10. Unit and integration tests run through the pinned Maven wrapper.
-11. CI verifies the application and builds the Docker image.
+11. CI verifies the application and builds the Docker image on every branch.
 
 ## Run locally
 
