@@ -2,13 +2,20 @@ name: CI
 
 on:
   push:
-    branches: ["main"]
+    # "**" rather than "*" so branch names containing slashes are matched too.
+    branches: ["**"]
   pull_request:
     branches: ["main"]
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# Supersede an in-flight run when a branch or pull request is pushed again,
+# so verifying every branch does not leave stale runs queued behind new work.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
