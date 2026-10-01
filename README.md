@@ -1,98 +1,128 @@
 # PSI Sandbox
 
-A deliberately small Java walking skeleton that proves build, test, HTTP, validation, API documentation, persistence, observability, CI, and container packaging end to end.
+A deliberately small full-stack walking skeleton proving browser UI → HTTP API → validation → service → JPA → SQL database → health/observability → CI/CD → Azure.
 
 ## Baseline
 
+- React 19 + TypeScript + Vite
 - Java 25 LTS
 - Spring Boot 4.1.1
 - Maven 3.9.9 via the Maven wrapper
 - Spring MVC + Bean Validation
 - Spring Data JPA
-- H2 in-memory database
-- OpenAPI 3 / Swagger UI through springdoc
-- Spring Boot Actuator + Micrometer
-- Prometheus metrics
+- H2 for zero-config local/test execution
+- PostgreSQL for the Azure profile
+- OpenAPI 3 / Swagger UI
+- Spring Boot Actuator + Micrometer + Prometheus
 - OpenTelemetry tracing foundation
-- Structured JSON logging
-- JUnit 5 / Spring Boot Test
-- GitHub Actions
+- Structured JSON application logs + Tomcat access logs
+- JUnit integration tests
+- GitHub Actions CI on every branch
+- Azure Container Apps + Azure Container Registry
+- Azure Database for PostgreSQL Flexible Server
+- Bicep infrastructure definition
 - Docker
 
-The Java package namespace is `io.github.corbetteweb.psisandbox`, keeping this personal learning sandbox separate from PSI or Atinuda production namespaces.
+The Java package namespace is `io.github.corbetteweb.psisandbox`, keeping this personal learning sandbox separate from PSI production namespaces.
 
 ## What the skeleton proves
 
-1. The application boots.
-2. `GET /api/hello` outputs **Hello world** while also returning service/status/version metadata.
-3. `POST /api/widgets` and `GET /api/widgets` exercise HTTP → validation → service → JPA repository → H2 persistence.
-4. Invalid widget requests return HTTP 400 Problem Details with field-level errors.
-5. `GET /v3/api-docs` publishes the generated OpenAPI contract and Swagger UI is available under `/swagger-ui/`.
-6. `GET /actuator/health` exposes operational health.
-7. `GET /actuator/metrics` and `GET /actuator/prometheus` expose Micrometer metrics, including the custom `psi.widget.created` counter.
-8. Widget creation is wrapped in a Micrometer Observation, providing a tracing instrumentation point.
-9. Console logs use Spring Boot's Logstash-compatible structured JSON format.
-10. Unit and integration tests run through the pinned Maven wrapper.
-11. CI verifies the application and builds the Docker image on every branch.
+1. The React UI loads application, API, and database health.
+2. `GET /api/hello` outputs **Hello world** with service/status/version metadata.
+3. The UI can create and list widgets through `POST/GET /api/widgets`.
+4. Widget requests exercise React → Spring MVC → validation → service → JPA → SQL.
+5. Invalid requests return HTTP 400 Problem Details with field-level errors.
+6. `GET /actuator/health` exposes the `db` health component.
+7. OpenAPI, Prometheus metrics, tracing instrumentation, structured logs, and access logs are available.
+8. CI builds the React frontend, verifies Java tests, and builds the integrated Docker image on every branch.
+9. The Azure workflow can deploy each Git branch as its own Container App after the documented OIDC credentials and shared Bicep infrastructure are configured.
 
 ## Run locally
 
-Prerequisite: JDK 25. Maven 3.9.9 is pinned and fetched automatically by the wrapper.
+Prerequisites: JDK 25 and Node.js 22. Maven 3.9.9 is fetched automatically by the wrapper.
+
+Terminal 1:
 
 ```bash
 ./mvnw verify
 ./mvnw spring-boot:run
 ```
 
-Then:
+Terminal 2:
 
 ```bash
-curl http://localhost:8080/api/hello
-curl -X POST http://localhost:8080/api/widgets \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Walking Skeleton Widget"}'
-curl http://localhost:8080/api/widgets
-curl http://localhost:8080/v3/api-docs
-curl http://localhost:8080/actuator/health
-curl http://localhost:8080/actuator/metrics/psi.widget.created
-curl http://localhost:8080/actuator/prometheus
+cd frontend
+npm install
+npm run dev
 ```
 
-The hello endpoint returns a payload like:
+Open `http://localhost:5173`. Vite proxies `/api` and `/actuator` to Spring Boot on port 8080.
 
-```json
-{
-  "message": "Hello world",
-  "service": "psi-sandbox",
-  "status": "ok",
-  "version": "0.1.0-SNAPSHOT"
-}
+Useful backend URLs:
+
+```text
+http://localhost:8080/api/hello
+http://localhost:8080/api/widgets
+http://localhost:8080/actuator/health
+http://localhost:8080/actuator/prometheus
+http://localhost:8080/swagger-ui/index.html
 ```
 
-Open Swagger UI at `http://localhost:8080/swagger-ui/index.html`.
+## Health and persistence
 
-## Observability note
+The default profile uses H2 in-memory storage so local tests require no infrastructure.
 
-The sandbox enables an OpenTelemetry tracer and instruments Widget creation through Micrometer Observation, but OTLP trace/log export is intentionally disabled until there is a real collector endpoint. Prometheus metrics remain locally scrapeable, and structured JSON logs are emitted to the console.
-
-## Persistence note
-
-H2 is intentionally in-memory and the schema is created/dropped with the application. It proves the persistence path without pretending to be a production database strategy.
-
-## Package and run
+The Azure profile uses PostgreSQL:
 
 ```bash
-./mvnw clean package
-java -jar target/psi-sandbox-0.1.0-SNAPSHOT.jar
+SPRING_PROFILES_ACTIVE=azure
+SPRING_DATASOURCE_URL=jdbc:postgresql://<host>:5432/psisandbox?sslmode=require
+SPRING_DATASOURCE_USERNAME=<user>
+SPRING_DATASOURCE_PASSWORD=<password>
 ```
+
+Actuator health details are intentionally visible in this sandbox so the assignment can demonstrate that the DB connection is UP. This should be revisited before using the pattern for a production application.
+
+## Logs
+
+Runtime logs are written to:
+
+- `logs/application.log` — structured application/error log
+- `logs/access*.log` — Tomcat HTTP access log
+
+Structured console output is also retained so Azure Container Apps can send it to Log Analytics.
 
 ## Docker
+
+The Docker build compiles the React UI first and copies it into Spring Boot static resources. The resulting container serves the UI and API from the same origin.
 
 ```bash
 docker build -t psi-sandbox .
 docker run --rm -p 8080:8080 psi-sandbox
 ```
 
+Open `http://localhost:8080`.
+
+## Azure
+
+Shared infrastructure is defined in `infra/main.bicep`; see `infra/README.md` for the one-time setup.
+
+After the Azure resources and GitHub OIDC secrets exist, every branch push triggers `.github/workflows/deploy-azure.yml`. The workflow:
+
+1. builds the integrated Docker image,
+2. pushes it to Azure Container Registry,
+3. derives a safe Container App name from the Git branch,
+4. creates or updates that branch's Container App,
+5. activates the Spring `azure` profile,
+6. connects the app to the shared PostgreSQL sandbox database, and
+7. publishes the branch URL in the GitHub Actions summary.
+
+Until Azure credentials are configured, the deployment workflow exits successfully with an explicit "deployment skipped" message instead of breaking CI.
+
+## AI retrospective
+
+The required one-page AI-assisted engineering retrospective is in `docs/AI_RETROSPECTIVE.md`.
+
 ## Walking-skeleton rule
 
-Keep this repository intentionally small. Add infrastructure only when a concrete vertical slice needs it.
+Keep this repository intentionally small. Add infrastructure only when it proves a concrete vertical acceptance criterion.

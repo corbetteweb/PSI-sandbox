@@ -2,7 +2,6 @@ name: CI
 
 on:
   push:
-    # "**" rather than "*" so branch names containing slashes are matched too.
     branches: ["**"]
   pull_request:
     branches: ["main"]
@@ -11,8 +10,6 @@ on:
 permissions:
   contents: read
 
-# Supersede an in-flight run when a branch or pull request is pushed again,
-# so verifying every branch does not leave stale runs queued behind new work.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -31,8 +28,24 @@ jobs:
           java-version: "25"
           cache: maven
 
-      - name: Verify
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package.json
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: Validate Azure Bicep
+        run: az bicep build --file infra/main.bicep --stdout > /dev/null
+
+      - name: Verify backend
         run: ./mvnw --batch-mode --update-snapshots verify
 
-      - name: Build Docker image
+      - name: Build integrated Docker image
         run: docker build -t psi-sandbox:ci .
