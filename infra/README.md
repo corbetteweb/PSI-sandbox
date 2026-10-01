@@ -12,18 +12,21 @@ Container Apps themselves are created per Git branch by `.github/workflows/deplo
 
 ## One-time provisioning
 
-Authenticate with Azure CLI and choose the PSI-approved subscription, then:
+Authenticate with Azure CLI and choose the PSI-approved subscription, then create the shared resources with a stable deployment name:
 
 ```bash
 az group create --name psisandbox-rg --location eastus
 
 az deployment group create \
+  --name psi-sandbox-shared \
   --resource-group psisandbox-rg \
   --template-file infra/main.bicep \
   --parameters postgresAdminPassword="$AZURE_POSTGRES_ADMIN_PASSWORD"
 ```
 
 Use a PSI-approved region if `eastus` is not appropriate.
+
+The deployment workflow reads resource names from the outputs of the named `psi-sandbox-shared` deployment instead of selecting an arbitrary first resource in the group.
 
 ## GitHub configuration
 
@@ -36,8 +39,13 @@ Configure these repository secrets:
 
 The first three values should belong to an Azure federated identity/OIDC configuration authorized for the sandbox resource group. The PostgreSQL secret must match the password used for the Bicep deployment.
 
-Optional repository variable:
+Optional repository variables:
 
 - `AZURE_RESOURCE_GROUP` — defaults to `psisandbox-rg`
+- `AZURE_DEPLOYMENT_NAME` — defaults to `psi-sandbox-shared`
 
-When the credentials are absent, the Azure workflow deliberately reports that deployment is not configured and exits successfully; CI remains usable before cloud access is granted.
+## Deployment sequencing
+
+Normal Azure deployment is triggered only after the `CI` workflow completes successfully for a branch push. A failing build/test run therefore cannot ship. Manual workflow dispatch remains available for an explicitly selected ref.
+
+Until Azure credentials are configured, the deployment workflow reports that deployment is not configured and exits successfully; this preserves CI while making it explicit that no remote deployment occurred.
