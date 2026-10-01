@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { apiErrorMessage } from "./api";
 
 type Hello = {
   message: string;
@@ -7,9 +8,9 @@ type Hello = {
   version: string;
 };
 
-type Health = {
+type SystemStatus = {
   status: string;
-  components?: Record<string, { status?: string }>;
+  database: string;
 };
 
 type Widget = {
@@ -20,7 +21,7 @@ type Widget = {
 
 export default function App() {
   const [hello, setHello] = useState<Hello | null>(null);
-  const [health, setHealth] = useState<Health | null>(null);
+  const [health, setHealth] = useState<SystemStatus | null>(null);
   const [widgets, setWidgets] = useState<Widget[]>([]);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
@@ -31,7 +32,7 @@ export default function App() {
     try {
       const [helloResponse, healthResponse, widgetResponse] = await Promise.all([
         fetch("/api/hello"),
-        fetch("/actuator/health"),
+        fetch("/api/status"),
         fetch("/api/widgets")
       ]);
 
@@ -66,7 +67,7 @@ export default function App() {
       });
 
       if (!response.ok) {
-        throw new Error(await response.text());
+        throw new Error(await apiErrorMessage(response));
       }
 
       setName("");
@@ -78,7 +79,7 @@ export default function App() {
     }
   }
 
-  const dbStatus = health?.components?.db?.status ?? "UNKNOWN";
+  const dbStatus = health?.database ?? "UNKNOWN";
 
   return (
     <main className="shell">
@@ -104,7 +105,7 @@ export default function App() {
         <article>
           <span>Database</span>
           <strong>{dbStatus}</strong>
-          <small>Actuator DB health component</small>
+          <small>Purpose-built DB connectivity check</small>
         </article>
       </section>
 
