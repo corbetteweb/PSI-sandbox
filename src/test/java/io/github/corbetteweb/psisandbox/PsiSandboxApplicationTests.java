@@ -95,11 +95,14 @@ class PsiSandboxApplicationTests {
     }
 
     @Test
-    void actuatorHealthIsUp() throws Exception {
+    void actuatorHealthIncludesDatabaseConnection() throws Exception {
         var response = get("/actuator/health");
 
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.body()).contains("\"status\":\"UP\"");
+        assertThat(response.body())
+                .contains("\"status\":\"UP\"")
+                .contains("\"db\":")
+                .contains("\"database\":\"H2\"");
     }
 
     private HttpResponse<String> get(String path) throws Exception {
