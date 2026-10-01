@@ -35,10 +35,11 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Build frontend
+      - name: Verify frontend
         working-directory: frontend
         run: |
           npm ci --no-audit --no-fund
+          npm test
           npm run build
 
       - name: Validate Azure Bicep
