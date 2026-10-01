@@ -1,8 +1,9 @@
 name: Deploy Azure
 
 on:
-  push:
-    branches: ["**"]
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -10,26 +11,50 @@ permissions:
   id-token: write
 
 concurrency:
-  group: azure-${{ github.ref }}
-  cancel-in-progress: true
+  group: azure-${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || github.ref_name }}
+  cancel-in-progress: false
 
 env:
   AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'psisandbox-rg' }}
+  AZURE_DEPLOYMENT_NAME: ${{ vars.AZURE_DEPLOYMENT_NAME || 'psi-sandbox-shared' }}
 
 jobs:
   preflight:
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     outputs:
       enabled: ${{ steps.check.outputs.enabled }}
+      deploy_branch: ${{ steps.check.outputs.deploy_branch }}
+      deploy_sha: ${{ steps.check.outputs.deploy_sha }}
+
     steps:
       - id: check
-        name: Check Azure configuration
+        name: Check CI result and Azure configuration
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           POSTGRES_PASSWORD: ${{ secrets.AZURE_POSTGRES_ADMIN_PASSWORD }}
+          WORKFLOW_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WORKFLOW_SHA: ${{ github.event.workflow_run.head_sha }}
+          MANUAL_BRANCH: ${{ github.ref_name }}
+          MANUAL_SHA: ${{ github.sha }}
+        shell: bash
         run: |
+          if [[ "${{ github.event_name }}" == "workflow_run" ]]; then
+            DEPLOY_BRANCH="$WORKFLOW_BRANCH"
+            DEPLOY_SHA="$WORKFLOW_SHA"
+          else
+            DEPLOY_BRANCH="$MANUAL_BRANCH"
+            DEPLOY_SHA="$MANUAL_SHA"
+          fi
+
+          echo "deploy_branch=$DEPLOY_BRANCH" >> "$GITHUB_OUTPUT"
+          echo "deploy_sha=$DEPLOY_SHA" >> "$GITHUB_OUTPUT"
+
           if [[ -n "$AZURE_CLIENT_ID" && -n "$AZURE_TENANT_ID" && -n "$AZURE_SUBSCRIPTION_ID" && -n "$POSTGRES_PASSWORD" ]]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
@@ -44,8 +69,10 @@ jobs:
     environment: azure-sandbox
 
     steps:
-      - name: Checkout
+      - name: Checkout verified commit
         uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.preflight.outputs.deploy_sha }}
 
       - name: Azure login
         uses: azure/login@v2
@@ -54,33 +81,41 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Resolve shared Azure resources
+      - name: Resolve shared Azure resources from the named deployment
         id: azure
         shell: bash
+        env:
+          DEPLOY_BRANCH: ${{ needs.preflight.outputs.deploy_branch }}
+          DEPLOY_SHA: ${{ needs.preflight.outputs.deploy_sha }}
         run: |
-          ACR_NAME="$(az acr list -g "$AZURE_RESOURCE_GROUP" --query '[0].name' -o tsv)"
-          ENV_NAME="$(az containerapp env list -g "$AZURE_RESOURCE_GROUP" --query '[0].name' -o tsv)"
-          PG_HOST="$(az postgres flexible-server list -g "$AZURE_RESOURCE_GROUP" --query '[0].fullyQualifiedDomainName' -o tsv)"
-          PG_USER="$(az postgres flexible-server list -g "$AZURE_RESOURCE_GROUP" --query '[0].administratorLogin' -o tsv)"
+          OUTPUTS="$(az deployment group show             --resource-group "$AZURE_RESOURCE_GROUP"             --name "$AZURE_DEPLOYMENT_NAME"             --query properties.outputs             -o json)"
 
-          if [[ -z "$ACR_NAME" || -z "$ENV_NAME" || -z "$PG_HOST" || -z "$PG_USER" ]]; then
-            echo "Shared Azure resources are missing. Deploy infra/main.bicep first." >&2
+          ACR_NAME="$(jq -r '.registryName.value // empty' <<< "$OUTPUTS")"
+          LOGIN_SERVER="$(jq -r '.registryLoginServer.value // empty' <<< "$OUTPUTS")"
+          ENV_NAME="$(jq -r '.containerAppsEnvironmentName.value // empty' <<< "$OUTPUTS")"
+          PG_HOST="$(jq -r '.postgresHost.value // empty' <<< "$OUTPUTS")"
+          PG_USER="$(jq -r '.postgresAdminLogin.value // empty' <<< "$OUTPUTS")"
+
+          if [[ -z "$ACR_NAME" || -z "$LOGIN_SERVER" || -z "$ENV_NAME" || -z "$PG_HOST" || -z "$PG_USER" ]]; then
+            echo "Named Azure deployment '$AZURE_DEPLOYMENT_NAME' is missing required outputs." >&2
             exit 1
           fi
 
-          LOGIN_SERVER="$(az acr show -g "$AZURE_RESOURCE_GROUP" -n "$ACR_NAME" --query loginServer -o tsv)"
-          ACR_USER="$(az acr credential show -n "$ACR_NAME" --query username -o tsv)"
-          ACR_PASSWORD="$(az acr credential show -n "$ACR_NAME" --query 'passwords[0].value' -o tsv)"
+          RAW_BRANCH="${DEPLOY_BRANCH,,}"
+          CLEAN_BRANCH="$(printf '%s' "$RAW_BRANCH" | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
+          [[ -n "$CLEAN_BRANCH" ]] || CLEAN_BRANCH="branch"
+          BRANCH_HASH="$(printf '%s' "$RAW_BRANCH" | sha256sum | cut -c1-8)"
 
-          RAW_BRANCH="${GITHUB_REF_NAME,,}"
-          BRANCH_SLUG="$(echo "$RAW_BRANCH" | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-24)"
-          [[ -n "$BRANCH_SLUG" ]] || BRANCH_SLUG="main"
-          APP_NAME="psi-${BRANCH_SLUG}"
-          IMAGE="$LOGIN_SERVER/psi-sandbox:${GITHUB_SHA}"
+          if [[ "$RAW_BRANCH" == "main" ]]; then
+            APP_NAME="psi-main"
+          else
+            BRANCH_PREFIX="$(printf '%s' "$CLEAN_BRANCH" | cut -c1-16)"
+            APP_NAME="psi-${BRANCH_PREFIX}-${BRANCH_HASH}"
+          fi
+
+          IMAGE="$LOGIN_SERVER/psi-sandbox:${DEPLOY_SHA}"
 
           echo "acr_name=$ACR_NAME" >> "$GITHUB_OUTPUT"
-          echo "acr_user=$ACR_USER" >> "$GITHUB_OUTPUT"
-          echo "acr_password=$ACR_PASSWORD" >> "$GITHUB_OUTPUT"
           echo "login_server=$LOGIN_SERVER" >> "$GITHUB_OUTPUT"
           echo "environment_name=$ENV_NAME" >> "$GITHUB_OUTPUT"
           echo "postgres_host=$PG_HOST" >> "$GITHUB_OUTPUT"
@@ -99,16 +134,20 @@ jobs:
         shell: bash
         env:
           POSTGRES_PASSWORD: ${{ secrets.AZURE_POSTGRES_ADMIN_PASSWORD }}
+          DEPLOY_BRANCH: ${{ needs.preflight.outputs.deploy_branch }}
         run: |
           APP_NAME="${{ steps.azure.outputs.app_name }}"
           IMAGE="${{ steps.azure.outputs.image }}"
           LOGIN_SERVER="${{ steps.azure.outputs.login_server }}"
-          ACR_USER="${{ steps.azure.outputs.acr_user }}"
-          ACR_PASSWORD="${{ steps.azure.outputs.acr_password }}"
           DB_URL="jdbc:postgresql://${{ steps.azure.outputs.postgres_host }}:5432/psisandbox?sslmode=require"
 
+          ACR_USER="$(az acr credential show             --name "${{ steps.azure.outputs.acr_name }}"             --query username             -o tsv)"
+          ACR_PASSWORD="$(az acr credential show             --name "${{ steps.azure.outputs.acr_name }}"             --query 'passwords[0].value'             -o tsv)"
+
+          echo "::add-mask::$ACR_PASSWORD"
+
           if az containerapp show -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" >/dev/null 2>&1; then
-            az containerapp registry set               -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME"               --server "$LOGIN_SERVER" --username "$ACR_USER" --password "$ACR_PASSWORD"
+            az containerapp registry set               -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME"               --server "$LOGIN_SERVER"               --username "$ACR_USER"               --password "$ACR_PASSWORD"
 
             az containerapp secret set               -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME"               --secrets db-password="$POSTGRES_PASSWORD"
 
@@ -117,5 +156,6 @@ jobs:
             az containerapp create               -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME"               --environment "${{ steps.azure.outputs.environment_name }}"               --image "$IMAGE"               --ingress external               --target-port 8080               --min-replicas 0               --max-replicas 1               --registry-server "$LOGIN_SERVER"               --registry-username "$ACR_USER"               --registry-password "$ACR_PASSWORD"               --secrets db-password="$POSTGRES_PASSWORD"               --env-vars                 SPRING_PROFILES_ACTIVE=azure                 SPRING_DATASOURCE_URL="$DB_URL"                 SPRING_DATASOURCE_USERNAME="${{ steps.azure.outputs.postgres_user }}"                 SPRING_DATASOURCE_PASSWORD=secretref:db-password
           fi
 
-          FQDN="$(az containerapp show -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" --query properties.configuration.ingress.fqdn -o tsv)"
-          echo "Deployed branch **$GITHUB_REF_NAME** to https://$FQDN" >> "$GITHUB_STEP_SUMMARY"
+          FQDN="$(az containerapp show             -g "$AZURE_RESOURCE_GROUP"             -n "$APP_NAME"             --query properties.configuration.ingress.fqdn             -o tsv)"
+
+          echo "Deployed verified branch **$DEPLOY_BRANCH** to https://$FQDN" >> "$GITHUB_STEP_SUMMARY"

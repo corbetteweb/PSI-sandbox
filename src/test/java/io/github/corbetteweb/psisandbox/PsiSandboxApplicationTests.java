@@ -95,7 +95,17 @@ class PsiSandboxApplicationTests {
     }
 
     @Test
-    void actuatorHealthIncludesDatabaseConnection() throws Exception {
+    void statusEndpointConfirmsDatabaseConnection() throws Exception {
+        var response = get("/api/status");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body())
+                .contains("\"status\":\"UP\"")
+                .contains("\"database\":\"UP\"");
+    }
+
+    @Test
+    void localActuatorHealthStillShowsDatabaseComponentForAcceptanceEvidence() throws Exception {
         var response = get("/actuator/health");
 
         assertThat(response.statusCode()).isEqualTo(200);
