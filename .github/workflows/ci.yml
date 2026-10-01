@@ -41,6 +41,9 @@ jobs:
           npm install --no-audit --no-fund
           npm run build
 
+      - name: Validate Azure Bicep
+        run: az bicep build --file infra/main.bicep --stdout > /dev/null
+
       - name: Verify backend
         run: ./mvnw --batch-mode --update-snapshots verify
 
