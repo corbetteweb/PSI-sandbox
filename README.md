@@ -52,7 +52,7 @@ Terminal 2:
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -117,7 +117,7 @@ After the Azure resources and GitHub OIDC secrets exist, every branch push trigg
 6. connects the app to the shared PostgreSQL sandbox database, and
 7. publishes the branch URL in the GitHub Actions summary.
 
-Until Azure credentials are configured, the deployment workflow exits successfully with an explicit "deployment skipped" message instead of breaking CI.
+Azure deployment is triggered only after a successful CI push run for the exact verified commit. Until Azure credentials are configured, the deployment workflow exits successfully with an explicit "deployment skipped" message instead of claiming a remote deployment.
 
 ## AI retrospective
 
