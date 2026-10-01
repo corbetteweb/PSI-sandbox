@@ -37,7 +37,7 @@ jobs:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          POSTGRES_PASSWORD: ${{ secrets.AZURE_POSTGRES_ADMIN_PASSWORD }}
+          POSTGRES_APP_PASSWORD: ${{ secrets.AZURE_POSTGRES_APP_PASSWORD }}
           WORKFLOW_BRANCH: ${{ github.event.workflow_run.head_branch }}
           WORKFLOW_SHA: ${{ github.event.workflow_run.head_sha }}
           MANUAL_BRANCH: ${{ github.ref_name }}
@@ -55,7 +55,7 @@ jobs:
           echo "deploy_branch=$DEPLOY_BRANCH" >> "$GITHUB_OUTPUT"
           echo "deploy_sha=$DEPLOY_SHA" >> "$GITHUB_OUTPUT"
 
-          if [[ -n "$AZURE_CLIENT_ID" && -n "$AZURE_TENANT_ID" && -n "$AZURE_SUBSCRIPTION_ID" && -n "$POSTGRES_PASSWORD" ]]; then
+          if [[ -n "$AZURE_CLIENT_ID" && -n "$AZURE_TENANT_ID" && -n "$AZURE_SUBSCRIPTION_ID" && -n "$POSTGRES_APP_PASSWORD" ]]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
@@ -92,11 +92,11 @@ jobs:
 
           ACR_NAME="$(jq -r '.registryName.value // empty' <<< "$OUTPUTS")"
           LOGIN_SERVER="$(jq -r '.registryLoginServer.value // empty' <<< "$OUTPUTS")"
+          PULL_IDENTITY="$(jq -r '.registryPullIdentityId.value // empty' <<< "$OUTPUTS")"
           ENV_NAME="$(jq -r '.containerAppsEnvironmentName.value // empty' <<< "$OUTPUTS")"
           PG_HOST="$(jq -r '.postgresHost.value // empty' <<< "$OUTPUTS")"
-          PG_USER="$(jq -r '.postgresAdminLogin.value // empty' <<< "$OUTPUTS")"
 
-          if [[ -z "$ACR_NAME" || -z "$LOGIN_SERVER" || -z "$ENV_NAME" || -z "$PG_HOST" || -z "$PG_USER" ]]; then
+          if [[ -z "$ACR_NAME" || -z "$LOGIN_SERVER" || -z "$PULL_IDENTITY" || -z "$ENV_NAME" || -z "$PG_HOST" ]]; then
             echo "Named Azure deployment '$AZURE_DEPLOYMENT_NAME' is missing required outputs." >&2
             exit 1
           fi
@@ -117,9 +117,9 @@ jobs:
 
           echo "acr_name=$ACR_NAME" >> "$GITHUB_OUTPUT"
           echo "login_server=$LOGIN_SERVER" >> "$GITHUB_OUTPUT"
+          echo "pull_identity=$PULL_IDENTITY" >> "$GITHUB_OUTPUT"
           echo "environment_name=$ENV_NAME" >> "$GITHUB_OUTPUT"
           echo "postgres_host=$PG_HOST" >> "$GITHUB_OUTPUT"
-          echo "postgres_user=$PG_USER" >> "$GITHUB_OUTPUT"
           echo "app_name=$APP_NAME" >> "$GITHUB_OUTPUT"
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
@@ -133,29 +133,62 @@ jobs:
       - name: Create or update branch Container App
         shell: bash
         env:
-          POSTGRES_PASSWORD: ${{ secrets.AZURE_POSTGRES_ADMIN_PASSWORD }}
+          POSTGRES_APP_PASSWORD: ${{ secrets.AZURE_POSTGRES_APP_PASSWORD }}
           DEPLOY_BRANCH: ${{ needs.preflight.outputs.deploy_branch }}
         run: |
           APP_NAME="${{ steps.azure.outputs.app_name }}"
           IMAGE="${{ steps.azure.outputs.image }}"
           LOGIN_SERVER="${{ steps.azure.outputs.login_server }}"
+          PULL_IDENTITY="${{ steps.azure.outputs.pull_identity }}"
           DB_URL="jdbc:postgresql://${{ steps.azure.outputs.postgres_host }}:5432/psisandbox?sslmode=require"
 
-          ACR_USER="$(az acr credential show             --name "${{ steps.azure.outputs.acr_name }}"             --query username             -o tsv)"
-          ACR_PASSWORD="$(az acr credential show             --name "${{ steps.azure.outputs.acr_name }}"             --query 'passwords[0].value'             -o tsv)"
-
-          echo "::add-mask::$ACR_PASSWORD"
-
           if az containerapp show -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" >/dev/null 2>&1; then
-            az containerapp registry set               -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME"               --server "$LOGIN_SERVER"               --username "$ACR_USER"               --password "$ACR_PASSWORD"
+            # Apps created before the managed-identity change may not carry it yet.
+            az containerapp identity assign \
+              -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" \
+              --user-assigned "$PULL_IDENTITY"
 
-            az containerapp secret set               -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME"               --secrets db-password="$POSTGRES_PASSWORD"
+            az containerapp registry set \
+              -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" \
+              --server "$LOGIN_SERVER" \
+              --identity "$PULL_IDENTITY"
 
-            az containerapp update               -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME"               --image "$IMAGE"               --set-env-vars                 SPRING_PROFILES_ACTIVE=azure                 SPRING_DATASOURCE_URL="$DB_URL"                 SPRING_DATASOURCE_USERNAME="${{ steps.azure.outputs.postgres_user }}"                 SPRING_DATASOURCE_PASSWORD=secretref:db-password
+            az containerapp secret set \
+              -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" \
+              --secrets db-password="$POSTGRES_APP_PASSWORD"
+
+            az containerapp update \
+              -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" \
+              --image "$IMAGE" \
+              --set-env-vars \
+                SPRING_PROFILES_ACTIVE=azure \
+                SPRING_DATASOURCE_URL="$DB_URL" \
+                SPRING_DATASOURCE_USERNAME=psi_app \
+                SPRING_DATASOURCE_PASSWORD=secretref:db-password
           else
-            az containerapp create               -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME"               --environment "${{ steps.azure.outputs.environment_name }}"               --image "$IMAGE"               --ingress external               --target-port 8080               --min-replicas 0               --max-replicas 1               --registry-server "$LOGIN_SERVER"               --registry-username "$ACR_USER"               --registry-password "$ACR_PASSWORD"               --secrets db-password="$POSTGRES_PASSWORD"               --env-vars                 SPRING_PROFILES_ACTIVE=azure                 SPRING_DATASOURCE_URL="$DB_URL"                 SPRING_DATASOURCE_USERNAME="${{ steps.azure.outputs.postgres_user }}"                 SPRING_DATASOURCE_PASSWORD=secretref:db-password
+            az containerapp create \
+              -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" \
+              --environment "${{ steps.azure.outputs.environment_name }}" \
+              --image "$IMAGE" \
+              --ingress external \
+              --target-port 8080 \
+              --min-replicas 0 \
+              --max-replicas 1 \
+              --user-assigned "$PULL_IDENTITY" \
+              --registry-server "$LOGIN_SERVER" \
+              --registry-identity "$PULL_IDENTITY" \
+              --secrets db-password="$POSTGRES_APP_PASSWORD" \
+              --env-vars \
+                SPRING_PROFILES_ACTIVE=azure \
+                SPRING_DATASOURCE_URL="$DB_URL" \
+                SPRING_DATASOURCE_USERNAME=psi_app \
+                SPRING_DATASOURCE_PASSWORD=secretref:db-password
           fi
 
-          FQDN="$(az containerapp show             -g "$AZURE_RESOURCE_GROUP"             -n "$APP_NAME"             --query properties.configuration.ingress.fqdn             -o tsv)"
+          FQDN="$(az containerapp show \
+            -g "$AZURE_RESOURCE_GROUP" \
+            -n "$APP_NAME" \
+            --query properties.configuration.ingress.fqdn \
+            -o tsv)"
 
           echo "Deployed verified branch **$DEPLOY_BRANCH** to https://$FQDN" >> "$GITHUB_STEP_SUMMARY"

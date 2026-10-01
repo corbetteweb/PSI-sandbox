@@ -10,12 +10,16 @@ param location string = resourceGroup().location
 param postgresAdminLogin string = 'psiadmin'
 
 @secure()
-@description('PostgreSQL administrator password. Store the same value in the GitHub AZURE_POSTGRES_ADMIN_PASSWORD secret.')
+@description('PostgreSQL administrator password, used only for one-time provisioning of the psi_app role. The application itself connects as psi_app.')
 param postgresAdminPassword string
 
 var acrName = take(toLower(replace('${resourcePrefix}${uniqueString(resourceGroup().id)}', '-', '')), 50)
 var postgresServerName = take(toLower('${resourcePrefix}-${uniqueString(resourceGroup().id)}'), 63)
 var databaseName = 'psisandbox'
+
+// Built-in AcrPull role. Container Apps pull images with this identity, so the
+// registry needs no admin account and no password reaches the workflow.
+var acrPullRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
 
 resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   name: '${resourcePrefix}-logs'
@@ -52,7 +56,22 @@ resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
     name: 'Basic'
   }
   properties: {
-    adminUserEnabled: true
+    adminUserEnabled: false
+  }
+}
+
+resource pullIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: '${resourcePrefix}-acr-pull'
+  location: location
+}
+
+resource acrPullAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(registry.id, pullIdentity.id, 'AcrPull')
+  scope: registry
+  properties: {
+    roleDefinitionId: acrPullRoleDefinitionId
+    principalId: pullIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
   }
 }
 
@@ -105,6 +124,7 @@ resource database 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-0
 output containerAppsEnvironmentName string = containerEnvironment.name
 output registryName string = registry.name
 output registryLoginServer string = registry.properties.loginServer
+output registryPullIdentityId string = pullIdentity.id
 output postgresHost string = postgres.properties.fullyQualifiedDomainName
 output postgresDatabase string = database.name
 output postgresAdminLogin string = postgresAdminLogin
