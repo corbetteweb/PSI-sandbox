@@ -12,6 +12,7 @@ A deliberately small full-stack walking skeleton proving browser UI → HTTP API
 - Spring Data JPA
 - H2 for zero-config local/test execution
 - PostgreSQL for the Azure profile
+- Flyway schema migrations for Azure
 - OpenAPI 3 / Swagger UI
 - Spring Boot Actuator + Micrometer + Prometheus
 - OpenTelemetry tracing foundation
@@ -27,14 +28,14 @@ The Java package namespace is `io.github.corbetteweb.psisandbox`, keeping this p
 
 ## What the skeleton proves
 
-1. The React UI loads application, API, and database health.
+1. The React UI loads application, API, and database health through a purpose-built `/api/status` check.
 2. `GET /api/hello` outputs **Hello world** with service/status/version metadata.
 3. The UI can create and list widgets through `POST/GET /api/widgets`.
 4. Widget requests exercise React → Spring MVC → validation → service → JPA → SQL.
 5. Invalid requests return HTTP 400 Problem Details with field-level errors.
-6. `GET /actuator/health` exposes the `db` health component.
+6. `GET /api/status` verifies DB connectivity without exposing database metadata; local `/actuator/health` still provides detailed acceptance evidence.
 7. OpenAPI, Prometheus metrics, tracing instrumentation, structured logs, and access logs are available.
-8. CI builds the React frontend, verifies Java tests, and builds the integrated Docker image on every branch.
+8. CI installs the exact frontend lockfile, runs frontend unit tests, builds React, validates Bicep, verifies Java/Flyway tests, and builds the integrated Docker image on every branch.
 9. The Azure workflow can deploy each Git branch as its own Container App after the documented OIDC credentials and shared Bicep infrastructure are configured.
 
 ## Run locally
@@ -63,6 +64,7 @@ Useful backend URLs:
 ```text
 http://localhost:8080/api/hello
 http://localhost:8080/api/widgets
+http://localhost:8080/api/status
 http://localhost:8080/actuator/health
 http://localhost:8080/actuator/prometheus
 http://localhost:8080/swagger-ui/index.html
@@ -72,7 +74,7 @@ http://localhost:8080/swagger-ui/index.html
 
 The default profile uses H2 in-memory storage so local tests require no infrastructure.
 
-The Azure profile uses PostgreSQL:
+The Azure profile uses PostgreSQL and Flyway. Flyway owns schema creation/evolution and Hibernate uses `ddl-auto: validate` rather than mutating the deployed schema.
 
 ```bash
 SPRING_PROFILES_ACTIVE=azure
@@ -81,7 +83,7 @@ SPRING_DATASOURCE_USERNAME=<user>
 SPRING_DATASOURCE_PASSWORD=<password>
 ```
 
-Actuator health details are intentionally visible in this sandbox so the assignment can demonstrate that the DB connection is UP. This should be revisited before using the pattern for a production application.
+The deployed UI calls `/api/status`, which reports application and database UP/DOWN state without returning connection metadata. In Azure, Actuator exposure is limited to `/actuator/health` with details hidden. Detailed Actuator DB evidence remains available under the local profile for acceptance testing.
 
 ## Logs
 
