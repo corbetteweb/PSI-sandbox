@@ -1,0 +1,67 @@
+name: Cleanup Azure Branch Environment
+
+on:
+  delete:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'psisandbox-rg' }}
+
+jobs:
+  preflight:
+    if: github.event.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+      app_name: ${{ steps.check.outputs.app_name }}
+    steps:
+      - id: check
+        name: Resolve deleted branch environment
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          DELETED_BRANCH: ${{ github.event.ref }}
+        shell: bash
+        run: |
+          RAW_BRANCH="${DELETED_BRANCH,,}"
+          CLEAN_BRANCH="$(printf '%s' "$RAW_BRANCH" | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
+          [[ -n "$CLEAN_BRANCH" ]] || CLEAN_BRANCH="branch"
+          BRANCH_HASH="$(printf '%s' "$RAW_BRANCH" | sha256sum | cut -c1-8)"
+          BRANCH_PREFIX="$(printf '%s' "$CLEAN_BRANCH" | cut -c1-16)"
+          APP_NAME="psi-${BRANCH_PREFIX}-${BRANCH_HASH}"
+
+          echo "app_name=$APP_NAME" >> "$GITHUB_OUTPUT"
+
+          if [[ -n "$AZURE_CLIENT_ID" && -n "$AZURE_TENANT_ID" && -n "$AZURE_SUBSCRIPTION_ID" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Azure cleanup skipped because OIDC configuration is not present." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  cleanup:
+    needs: preflight
+    if: needs.preflight.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Delete branch Container App
+        shell: bash
+        run: |
+          APP_NAME="${{ needs.preflight.outputs.app_name }}"
+          if az containerapp show -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" >/dev/null 2>&1; then
+            az containerapp delete               -g "$AZURE_RESOURCE_GROUP"               -n "$APP_NAME"               --yes
+            echo "Deleted Azure branch environment **$APP_NAME**." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No Azure branch environment named **$APP_NAME** exists." >> "$GITHUB_STEP_SUMMARY"
+          fi
