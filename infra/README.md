@@ -49,3 +49,12 @@ Optional repository variables:
 Normal Azure deployment is triggered only after the `CI` workflow completes successfully for a branch push. A failing build/test run therefore cannot ship. Manual workflow dispatch remains available for an explicitly selected ref.
 
 Until Azure credentials are configured, the deployment workflow reports that deployment is not configured and exits successfully; this preserves CI while making it explicit that no remote deployment occurred.
+
+## Sandbox security boundaries
+
+The first remote deployment deliberately optimizes for proving the PSPC-4 vertical slice, not for a production network model. Two follow-up hardening items remain after the first successful Azure demo:
+
+- replace ACR admin pull credentials with managed identity + `AcrPull`;
+- replace broad PostgreSQL Azure-service reachability and application use of the server administrator with private networking and a least-privilege application identity.
+
+The workflow masks the temporary ACR password immediately and never passes it through step outputs, but those two architecture changes should be completed before reusing this pattern for production.
