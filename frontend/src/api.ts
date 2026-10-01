@@ -1,7 +1,13 @@
+/**
+ * Shape of the RFC 7807 responses produced by ApiExceptionHandler.
+ *
+ * Field-level validation errors arrive under `invalidFields`, which is the
+ * property name the backend sets; there is no `errors` member.
+ */
 export type ProblemDetails = {
   title?: string;
   detail?: string;
-  errors?: Record<string, string>;
+  invalidFields?: Record<string, string>;
 };
 
 export async function apiErrorMessage(response: Response): Promise<string> {
@@ -9,7 +15,7 @@ export async function apiErrorMessage(response: Response): Promise<string> {
 
   try {
     const problem = (await response.json()) as ProblemDetails;
-    const fieldErrors = Object.values(problem.errors ?? {}).filter(Boolean);
+    const fieldErrors = Object.values(problem.invalidFields ?? {}).filter(Boolean);
 
     if (fieldErrors.length > 0) {
       return fieldErrors.join("; ");
