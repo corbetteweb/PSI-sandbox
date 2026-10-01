@@ -16,7 +16,7 @@ management:
         include: health,info,metrics,prometheus
   endpoint:
     health:
-      show-details: never
+      show-details: always
   metrics:
     tags:
       application: ${spring.application.name}
@@ -35,9 +35,20 @@ management:
       service.name: ${spring.application.name}
 
 logging:
+  file:
+    name: logs/application.log
   structured:
     format:
       console: logstash
+      file: logstash
 
 server:
   shutdown: graceful
+  tomcat:
+    basedir: .
+    accesslog:
+      enabled: true
+      directory: logs
+      prefix: access
+      suffix: .log
+      pattern: common
