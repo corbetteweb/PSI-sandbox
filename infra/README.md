@@ -28,6 +28,18 @@ Use a PSI-approved region if `eastus` is not appropriate.
 
 The deployment workflow reads resource names from the outputs of the named `psi-sandbox-shared` deployment instead of selecting an arbitrary first resource in the group.
 
+### Create the application database role
+
+The application does not connect as the server administrator. After the Bicep deployment, create the least-privilege `psi_app` role once, using the administrator credentials:
+
+```bash
+psql "host=<server>.postgres.database.azure.com port=5432 dbname=psisandbox user=psiadmin sslmode=require" \
+  -v app_password="$AZURE_POSTGRES_APP_PASSWORD" \
+  -f infra/bootstrap-app-user.sql
+```
+
+`psi_app` is granted `CONNECT` on the database and `USAGE, CREATE` on the `public` schema — enough for Flyway to apply migrations and for the application to read and write its own tables, but not to manage the server or other roles. The administrator password is needed only for this step and is never given to the running application.
+
 ## GitHub configuration
 
 Configure these repository secrets:
@@ -35,9 +47,11 @@ Configure these repository secrets:
 - `AZURE_CLIENT_ID`
 - `AZURE_TENANT_ID`
 - `AZURE_SUBSCRIPTION_ID`
-- `AZURE_POSTGRES_ADMIN_PASSWORD`
+- `AZURE_POSTGRES_APP_PASSWORD`
 
-The first three values should belong to an Azure federated identity/OIDC configuration authorized for the sandbox resource group. The PostgreSQL secret must match the password used for the Bicep deployment.
+The first three values should belong to an Azure federated identity/OIDC configuration authorized for the sandbox resource group. That identity pushes images to the registry, so it needs `AcrPush` (or a role that includes it) — the registry has no admin account to fall back on.
+
+`AZURE_POSTGRES_APP_PASSWORD` is the password for the `psi_app` role, and must match the value passed to `bootstrap-app-user.sql`. The administrator password is **not** a repository secret: it is used only for the one-time Bicep deployment and role creation.
 
 Optional repository variables:
 
@@ -52,9 +66,14 @@ Until Azure credentials are configured, the deployment workflow reports that dep
 
 ## Sandbox security boundaries
 
-The first remote deployment deliberately optimizes for proving the PSPC-4 vertical slice, not for a production network model. Two follow-up hardening items remain after the first successful Azure demo:
+The first remote deployment deliberately optimizes for proving the PSPC-4 vertical slice, not for a production network model.
 
-- replace ACR admin pull credentials with managed identity + `AcrPull`;
-- replace broad PostgreSQL Azure-service reachability and application use of the server administrator with private networking and a least-privilege application identity.
+Now addressed:
 
-The workflow masks the temporary ACR password immediately and never passes it through step outputs, but those two architecture changes should be completed before reusing this pattern for production.
+- the registry has no admin account (`adminUserEnabled: false`); Container Apps pull with a user-assigned managed identity holding `AcrPull`, so no registry password exists for the workflow to handle;
+- the application connects as the least-privilege `psi_app` role rather than the server administrator.
+
+Still outstanding before reusing this pattern for production:
+
+- PostgreSQL remains publicly reachable with the `0.0.0.0` "allow all Azure services" firewall rule, which spans every Azure tenant rather than only this subscription. Private networking (VNet integration plus a private endpoint) is the real fix.
+- `/actuator/health` is reachable without authentication, though the Azure profile restricts it to a status with no details.
