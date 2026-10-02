@@ -16,11 +16,12 @@
 SET NOCOUNT ON;
 
 DECLARE @password NVARCHAR(128) = N'$(app_password)';
+DECLARE @sql NVARCHAR(400) =
+    CASE WHEN EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'psi_app')
+         THEN N'ALTER' ELSE N'CREATE' END
+    + N' USER psi_app WITH PASSWORD = ' + QUOTENAME(@password, N'''');
 
-IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'psi_app')
-    EXEC (N'CREATE USER psi_app WITH PASSWORD = ' + QUOTENAME(@password, N''''));
-ELSE
-    EXEC (N'ALTER USER psi_app WITH PASSWORD = ' + QUOTENAME(@password, N''''));
+EXEC sp_executesql @sql;
 
 ALTER ROLE db_datareader ADD MEMBER psi_app;
 ALTER ROLE db_datawriter ADD MEMBER psi_app;
