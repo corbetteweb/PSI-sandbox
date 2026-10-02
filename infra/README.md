@@ -79,13 +79,16 @@ The tenant does not let ordinary users register Entra applications, so GitHub Ac
 ```bash
 export MSYS_NO_PATHCONV=1   # Git Bash only: stops /subscriptions/... being rewritten as a Windows path
 RG=psi-sandbox-rg
+# This repository's OIDC tokens use GitHub's immutable-ID subject format
+# (owner@ownerId/repo@repoId). The deploy log prints the exact subject if login fails.
+SUBJECT=repo:corbetteweb@9367117/PSI-sandbox@1379956902
 az identity create -g $RG -n psisandbox-github
 az identity federated-credential create -g $RG --identity-name psisandbox-github \
   -n github-env-azure-sandbox --issuer https://token.actions.githubusercontent.com \
-  --subject repo:corbetteweb/PSI-sandbox:environment:azure-sandbox --audiences api://AzureADTokenExchange
+  --subject "$SUBJECT:environment:azure-sandbox" --audiences api://AzureADTokenExchange
 az identity federated-credential create -g $RG --identity-name psisandbox-github \
   -n github-ref-main --issuer https://token.actions.githubusercontent.com \
-  --subject repo:corbetteweb/PSI-sandbox:ref:refs/heads/main --audiences api://AzureADTokenExchange
+  --subject "$SUBJECT:ref:refs/heads/main" --audiences api://AzureADTokenExchange
 
 PRINCIPAL=$(az identity show -g $RG -n psisandbox-github --query principalId -o tsv)
 ACR_ID=$(az acr show -g $RG -n "$(az deployment group show -g $RG -n psi-sandbox-shared --query properties.outputs.registryName.value -o tsv)" --query id -o tsv)
@@ -144,7 +147,7 @@ Optional repository variables:
 
 ### 8. Deploy
 
-Push any branch. When CI passes, `Deploy Azure` builds the image, pushes it to the registry and creates or updates that branch's Container App; the URL is in the run summary. `main` deploys to the app named `psi-main`. To deploy without a new commit:
+Push any branch. When CI passes, `Deploy Azure` builds the image, pushes it to the registry and creates or updates that branch's Container App; the URL is in the run summary. `main` deploys to the app named `psi-main`. The automatic trigger always runs `main`'s copy of the deploy workflow, so a branch that changes the workflow itself must be deployed with a manual dispatch on that branch until it is merged. To deploy without a new commit:
 
 ```bash
 gh workflow run "Deploy Azure" --ref main
