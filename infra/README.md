@@ -3,12 +3,23 @@
 This template creates the shared Azure resources used by branch deployments:
 
 - Azure Container Apps environment
-- Azure Container Registry (Basic)
+- Azure Container Registry (Standard; aligned with the new-account 12-month free grant)
 - Log Analytics workspace
 - Azure Database for PostgreSQL Flexible Server (Burstable)
 - `psisandbox` PostgreSQL database
 
 Container Apps themselves are created per Git branch by `.github/workflows/deploy-azure.yml`.
+
+## Free-account profile
+
+The sandbox is intentionally sized to fit the Azure Free Account allowances available to eligible new Azure customers:
+
+- Container Registry uses the **Standard** SKU so it aligns with the 12-month free-account registry grant.
+- PostgreSQL Flexible Server uses **Burstable B1ms**, **32 GB storage**, 7-day backup retention, no geo-redundant backup, and no high availability.
+- Container Apps are created with **0 minimum replicas** and **1 maximum replica**, allowing the demo app to scale to zero when idle.
+- Log Analytics keeps a modest **30-day retention** and the POC should remain well below normal free ingestion thresholds at demo traffic levels.
+
+Free-account offers are eligibility- and time-limited. Before provisioning, confirm the subscription still has the expected benefits and use Azure Cost Management/budget alerts to avoid unintended charges.
 
 ## One-time provisioning
 
