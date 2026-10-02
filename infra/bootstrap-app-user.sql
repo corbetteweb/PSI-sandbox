@@ -1,32 +1,29 @@
--- Creates the least-privilege role the application connects as.
+-- Creates the least-privilege user the application connects as.
 --
 -- Run once against the psisandbox database as the server administrator, after
 -- the Bicep deployment. The application never connects as the administrator;
--- it uses psi_app, which can read and write its own schema but cannot manage
--- the server, create databases, or alter other roles.
+-- it uses psi_app, a contained database user that can read, write and evolve
+-- its own schema but cannot manage the server, other databases or logins.
 --
---   psql "host=<server>.postgres.database.azure.com port=5432 dbname=psisandbox \
---         user=psiadmin sslmode=require" \
---        -v app_password="$AZURE_POSTGRES_APP_PASSWORD" \
---        -f infra/bootstrap-app-user.sql
+--   SQLCMDPASSWORD="$AZURE_SQL_ADMIN_PASSWORD" sqlcmd \
+--     -S tcp:<server>.database.windows.net,1433 -d psisandbox -U psiadmin -N -l 60 \
+--     -v app_password="$AZURE_SQL_APP_PASSWORD" \
+--     -i infra/bootstrap-app-user.sql
 --
--- Flyway runs as psi_app, so the role needs CREATE on the schema to apply
--- migrations.
+-- Flyway runs as psi_app, so the user needs db_ddladmin to apply migrations.
+-- The password must not contain a single quote.
 
-\set ON_ERROR_STOP on
+SET NOCOUNT ON;
 
-\if :{?app_password}
-\else
-\echo 'Required psql variable missing: app_password'
-\quit
-\endif
+DECLARE @password NVARCHAR(128) = N'$(app_password)';
+DECLARE @sql NVARCHAR(400) =
+    CASE WHEN EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'psi_app')
+         THEN N'ALTER' ELSE N'CREATE' END
+    + N' USER psi_app WITH PASSWORD = ' + QUOTENAME(@password, N'''');
 
-SELECT format('CREATE ROLE psi_app LOGIN PASSWORD %L', :'app_password')
-WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'psi_app')
-\gexec
+EXEC sp_executesql @sql;
 
-SELECT format('ALTER ROLE psi_app PASSWORD %L', :'app_password')
-\gexec
-
-GRANT CONNECT ON DATABASE psisandbox TO psi_app;
-GRANT USAGE, CREATE ON SCHEMA public TO psi_app;
+ALTER ROLE db_datareader ADD MEMBER psi_app;
+ALTER ROLE db_datawriter ADD MEMBER psi_app;
+ALTER ROLE db_ddladmin ADD MEMBER psi_app;
+GO

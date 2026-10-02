@@ -6,15 +6,18 @@ param resourcePrefix string = 'psisandbox'
 @description('Azure region for the sandbox.')
 param location string = resourceGroup().location
 
-@description('PostgreSQL administrator login.')
-param postgresAdminLogin string = 'psiadmin'
+@description('Azure region for the SQL database. Free Trial subscriptions are restricted from provisioning Azure SQL in some regions (including eastus), so it can differ from the rest of the sandbox.')
+param databaseLocation string = location
+
+@description('Azure SQL administrator login.')
+param sqlAdminLogin string = 'psiadmin'
 
 @secure()
-@description('PostgreSQL administrator password, used only for one-time provisioning of the psi_app role. The application itself connects as psi_app.')
-param postgresAdminPassword string
+@description('Azure SQL administrator password, used only for one-time provisioning of the psi_app user. The application itself connects as psi_app.')
+param sqlAdminPassword string
 
 var acrName = take(toLower(replace('${resourcePrefix}${uniqueString(resourceGroup().id)}', '-', '')), 50)
-var postgresServerName = take(toLower('${resourcePrefix}-${uniqueString(resourceGroup().id)}'), 63)
+var sqlServerName = take(toLower('${resourcePrefix}-${uniqueString(resourceGroup().id)}'), 63)
 var databaseName = 'psisandbox'
 
 // Built-in AcrPull role. Container Apps pull images with this identity, so the
@@ -75,56 +78,53 @@ resource acrPullAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' 
   }
 }
 
-resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
-  name: postgresServerName
-  location: location
-  sku: {
-    name: 'Standard_B1ms'
-    tier: 'Burstable'
-  }
+resource sqlServer 'Microsoft.Sql/servers@2023-08-01-preview' = {
+  name: sqlServerName
+  location: databaseLocation
   properties: {
-    version: '16'
-    administratorLogin: postgresAdminLogin
-    administratorLoginPassword: postgresAdminPassword
-    authConfig: {
-      activeDirectoryAuth: 'Disabled'
-      passwordAuth: 'Enabled'
-    }
-    backup: {
-      backupRetentionDays: 7
-      geoRedundantBackup: 'Disabled'
-    }
-    highAvailability: {
-      mode: 'Disabled'
-    }
-    network: {
-      publicNetworkAccess: 'Enabled'
-    }
-    storage: {
-      storageSizeGB: 32
-    }
+    administratorLogin: sqlAdminLogin
+    administratorLoginPassword: sqlAdminPassword
+    minimalTlsVersion: '1.2'
+    publicNetworkAccess: 'Enabled'
   }
 }
 
-resource allowAzure 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-08-01' = {
-  parent: postgres
-  name: 'AllowAzureServices'
+resource allowAzure 'Microsoft.Sql/servers/firewallRules@2023-08-01-preview' = {
+  parent: sqlServer
+  name: 'AllowAllWindowsAzureIps'
   properties: {
     startIpAddress: '0.0.0.0'
     endIpAddress: '0.0.0.0'
   }
 }
 
-resource database 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-01' = {
-  parent: postgres
+// Azure SQL Database free offer: serverless General Purpose with the monthly
+// free limit applied. When the free allowance runs out the database pauses
+// until the next month instead of billing.
+resource database 'Microsoft.Sql/servers/databases@2023-08-01-preview' = {
+  parent: sqlServer
   name: databaseName
-  properties: {}
+  location: databaseLocation
+  sku: {
+    name: 'GP_S_Gen5'
+    tier: 'GeneralPurpose'
+    family: 'Gen5'
+    capacity: 2
+  }
+  properties: {
+    useFreeLimit: true
+    freeLimitExhaustionBehavior: 'AutoPause'
+    autoPauseDelay: 60
+    minCapacity: json('0.5')
+    maxSizeBytes: 34359738368
+    requestedBackupStorageRedundancy: 'Local'
+  }
 }
 
 output containerAppsEnvironmentName string = containerEnvironment.name
 output registryName string = registry.name
 output registryLoginServer string = registry.properties.loginServer
 output registryPullIdentityId string = pullIdentity.id
-output postgresHost string = postgres.properties.fullyQualifiedDomainName
-output postgresDatabase string = database.name
-output postgresAdminLogin string = postgresAdminLogin
+output sqlServerHost string = sqlServer.properties.fullyQualifiedDomainName
+output sqlDatabase string = database.name
+output sqlAdminLogin string = sqlAdminLogin
