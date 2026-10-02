@@ -24,3 +24,12 @@ management:
 
 server:
   forward-headers-strategy: framework
+  tomcat:
+    # Container files are ephemeral and never reach Log Analytics, so write the
+    # access log to the console, which Container Apps forwards.
+    accesslog:
+      directory: /dev
+      prefix: stdout
+      suffix: ""
+      rotate: false
+      buffered: false
