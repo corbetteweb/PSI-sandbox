@@ -38,9 +38,16 @@ The Java package namespace is `io.github.corbetteweb.psisandbox`, keeping this p
 8. CI installs the exact frontend lockfile, runs frontend unit tests, builds React, validates Bicep, verifies Java/Flyway tests, and builds the integrated Docker image on every branch.
 9. The Azure workflow can deploy each Git branch as its own Container App after the documented OIDC credentials and shared Bicep infrastructure are configured.
 
+## Check out
+
+```bash
+git clone https://github.com/corbetteweb/PSI-sandbox.git
+cd PSI-sandbox
+```
+
 ## Run locally
 
-Prerequisites: JDK 25 and Node.js 22. Maven 3.9.9 is fetched automatically by the wrapper.
+Prerequisites: JDK 25 and Node.js 22. Maven 3.9.9 is fetched automatically by the wrapper. On Windows, run the commands below from Git Bash, or use `mvnw.cmd` in place of `./mvnw`.
 
 Terminal 1:
 
@@ -87,12 +94,28 @@ The deployed UI calls `/api/status`, which reports application and database UP/D
 
 ## Logs
 
-Runtime logs are written to:
+Locally, runtime logs are written to:
 
 - `logs/application.log` — structured application/error log
 - `logs/access*.log` — Tomcat HTTP access log
 
-Structured console output is also retained so Azure Container Apps can send it to Log Analytics.
+In Azure, container files are ephemeral, so the `azure` profile writes the access log to the console alongside the structured application/error log, and Container Apps forwards both to Log Analytics. To see them:
+
+```bash
+# Live tail of one branch app (main is psi-main)
+az containerapp logs show -g psi-sandbox-rg -n psi-main --tail 50 --format text
+```
+
+or, in the Azure portal, open the `psisandbox-logs` workspace → **Logs** and run:
+
+```kusto
+ContainerAppConsoleLogs_CL
+| where ContainerAppName_s == "psi-main"
+| project TimeGenerated, Log_s
+| order by TimeGenerated desc
+```
+
+Access entries use Tomcat's common log format (`... "GET /api/status HTTP/1.1" 200 ...`); application entries are JSON with a `level` field, so errors can be filtered with `Log_s has '"level":"ERROR"'`. Log Analytics ingestion lags a few minutes behind the live tail.
 
 ## Docker
 

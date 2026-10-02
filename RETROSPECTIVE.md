@@ -17,7 +17,7 @@ The POC includes:
 - Spring MVC + validation
 - Spring Data JPA
 - H2 for zero-config local development
-- PostgreSQL for the Azure profile
+- Azure SQL Database for the Azure profile
 - Flyway-managed schema migrations
 - purpose-built application/database status endpoint
 - OpenAPI / Swagger
@@ -27,7 +27,7 @@ The POC includes:
 - GitHub Actions CI on every branch
 - Azure Container Apps deployment path
 - Azure Container Registry
-- Azure Database for PostgreSQL
+- Azure SQL Database (free offer)
 - Bicep infrastructure-as-code
 - OIDC and managed-identity-based Azure access patterns
 
@@ -37,7 +37,7 @@ The strongest design decision was keeping the POC **small but complete**.
 
 Instead of building separate frontend and backend deployment systems, the React application is compiled and packaged into the Spring Boot artifact. The resulting Docker image contains the full vertical slice and can be run locally or promoted into Azure.
 
-The same principle was applied to local development. H2 keeps the application easy to run without external infrastructure, while the Azure profile switches to PostgreSQL and Flyway for persistent cloud storage and controlled schema evolution.
+The same principle was applied to local development. H2 keeps the application easy to run without external infrastructure, while the Azure profile switches to Azure SQL Database and Flyway for persistent cloud storage and controlled schema evolution.
 
 CI also became a first-class part of the POC. Every branch is automatically checked through:
 
@@ -107,13 +107,13 @@ GitHub
           │
           ├── Azure Container Registry
           ├── Azure Container Apps
-          ├── Azure Database for PostgreSQL
+          ├── Azure SQL Database
           └── Log Analytics
 ```
 
 The application uses a managed identity to pull images from the private registry and a dedicated database role for runtime SQL access.
 
-The current sandbox intentionally keeps the network model simple. PostgreSQL private networking/VNet integration would be a separate production-hardening step rather than expanding this POC beyond its purpose.
+The current sandbox intentionally keeps the network model simple. Azure SQL private networking (private endpoint) would be a separate production-hardening step rather than expanding this POC beyond its purpose.
 
 ## Use of AI
 

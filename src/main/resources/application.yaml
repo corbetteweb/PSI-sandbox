@@ -32,6 +32,10 @@ management:
     export:
       otlp:
         enabled: false
+  otlp:
+    metrics:
+      export:
+        enabled: false
   opentelemetry:
     resource-attributes:
       service.name: ${spring.application.name}
