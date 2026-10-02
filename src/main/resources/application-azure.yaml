@@ -3,9 +3,12 @@ spring:
     url: ${SPRING_DATASOURCE_URL}
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
-    driver-class-name: org.postgresql.Driver
+    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
   flyway:
     enabled: true
+    # The free serverless database auto-pauses when idle and refuses the first
+    # connection while it resumes, so keep retrying at startup.
+    connect-retries: 12
   jpa:
     hibernate:
       ddl-auto: validate

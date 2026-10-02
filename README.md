@@ -11,7 +11,7 @@ A deliberately small full-stack walking skeleton proving browser UI → HTTP API
 - Spring MVC + Bean Validation
 - Spring Data JPA
 - H2 for zero-config local/test execution
-- PostgreSQL for the Azure profile
+- Azure SQL Database for the Azure profile
 - Flyway schema migrations for Azure
 - OpenAPI 3 / Swagger UI
 - Spring Boot Actuator + Micrometer + Prometheus
@@ -20,7 +20,7 @@ A deliberately small full-stack walking skeleton proving browser UI → HTTP API
 - JUnit integration tests
 - GitHub Actions CI on every branch
 - Azure Container Apps + Azure Container Registry
-- Azure Database for PostgreSQL Flexible Server
+- Azure SQL Database (free offer)
 - Bicep infrastructure definition
 - Docker
 
@@ -74,11 +74,11 @@ http://localhost:8080/swagger-ui/index.html
 
 The default profile uses H2 in-memory storage so local tests require no infrastructure.
 
-The Azure profile uses PostgreSQL and Flyway. Flyway owns schema creation/evolution and Hibernate uses `ddl-auto: validate` rather than mutating the deployed schema.
+The Azure profile uses Azure SQL Database and Flyway. Flyway owns schema creation/evolution and Hibernate uses `ddl-auto: validate` rather than mutating the deployed schema.
 
 ```bash
 SPRING_PROFILES_ACTIVE=azure
-SPRING_DATASOURCE_URL=jdbc:postgresql://<host>:5432/psisandbox?sslmode=require
+SPRING_DATASOURCE_URL=jdbc:sqlserver://<server>.database.windows.net:1433;database=psisandbox;encrypt=true
 SPRING_DATASOURCE_USERNAME=<user>
 SPRING_DATASOURCE_PASSWORD=<password>
 ```
@@ -116,7 +116,7 @@ After the Azure resources and GitHub OIDC secrets exist, every branch push trigg
 3. derives a safe Container App name from the Git branch,
 4. creates or updates that branch's Container App,
 5. activates the Spring `azure` profile,
-6. connects the app to the shared PostgreSQL sandbox database, and
+6. connects the app to the shared Azure SQL sandbox database, and
 7. publishes the branch URL in the GitHub Actions summary.
 
 Azure deployment is triggered only after a successful CI push run for the exact verified commit. Until Azure credentials are configured, the deployment workflow exits successfully with an explicit "deployment skipped" message instead of claiming a remote deployment.
