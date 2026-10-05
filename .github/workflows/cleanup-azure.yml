@@ -31,7 +31,8 @@ jobs:
           CLEAN_BRANCH="$(printf '%s' "$RAW_BRANCH" | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
           [[ -n "$CLEAN_BRANCH" ]] || CLEAN_BRANCH="branch"
           BRANCH_HASH="$(printf '%s' "$RAW_BRANCH" | sha256sum | cut -c1-8)"
-          BRANCH_PREFIX="$(printf '%s' "$CLEAN_BRANCH" | cut -c1-16)"
+          BRANCH_PREFIX="$(printf '%s' "$CLEAN_BRANCH" | cut -c1-16 | sed -E 's/-+$//')"
+          [[ -n "$BRANCH_PREFIX" ]] || BRANCH_PREFIX="branch"
           APP_NAME="psi-${BRANCH_PREFIX}-${BRANCH_HASH}"
 
           echo "app_name=$APP_NAME" >> "$GITHUB_OUTPUT"
