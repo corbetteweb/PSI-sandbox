@@ -50,6 +50,8 @@ CI also became a first-class part of the POC. Every branch is automatically chec
 
 This made GitHub Actions—not conversational confidence—the objective source of truth for whether a change was ready.
 
+The final improvement was to make **post-deployment acceptance itself automated**. A live PSPC-4 workflow now runs against the real Azure deployment after a successful main deployment. It verifies the public UI, Hello World, application/database health, creates a widget through the deployed API/JPA/Azure SQL path, restarts the active Container App revision, and proves that the widget still exists afterward. It also captures recent Container App console/access-log evidence for the demo record.
+
 ## What changed during the POC
 
 The project initially focused heavily on the backend. That created useful Java/Spring functionality, but it also exposed an important lesson: a technically functional service is not the same thing as a completed walking skeleton.
@@ -86,6 +88,8 @@ Several early implementation choices were replaced with stronger patterns:
 | Potential branch-name collisions | Deterministic hashed branch environment names |
 | Temporary environments left behind | Branch-deletion cleanup workflow |
 | Detailed cloud health metadata | Purpose-built status endpoint + restricted Azure Actuator output |
+| Manual-only final demo validation | Repeatable post-deployment PSPC-4 acceptance workflow |
+| Branch-name truncation without final normalization | Azure-safe branch environment names with post-truncation hyphen cleanup |
 
 ## Azure architecture
 
@@ -115,6 +119,51 @@ The application uses a managed identity to pull images from the private registry
 
 The current sandbox intentionally keeps the network model simple. Azure SQL private networking (private endpoint) would be a separate production-hardening step rather than expanding this POC beyond its purpose.
 
+## Final acceptance and failure-driven learning
+
+The final PSPC-4 validation was intentionally run against the real Azure environment rather than stopping at a green build.
+
+That validation proved:
+
+- the public React application responds,
+- `/api/hello` returns **Hello world**,
+- `/api/status` reports the application and Azure SQL database as **UP**,
+- `/actuator/health` reports **UP**,
+- a real widget can be created and read through the deployed React/API/JPA/Azure SQL path,
+- the active Container App revision can be restarted, and
+- the widget still exists after the restart, proving persistence outside the container lifecycle.
+
+The acceptance work also surfaced two different kinds of failures, and distinguishing them was important.
+
+### 1. Deterministic engineering defect: invalid branch environment name
+
+A branch named `test/live-pspc4-validation` was sanitized and truncated to a prefix ending in a hyphen. Appending the hash separator produced:
+
+`psi-test-live-pspc4--8492e728`
+
+Azure Container Apps rejects names containing `--`.
+
+This was a real workflow defect. The fix was to normalize the branch prefix **after truncation**, remove trailing hyphens, and use the exact same naming logic in both deployment and cleanup workflows.
+
+The reflection is broader than the specific bug: validation should include the transformations closest to the external platform constraints. Sanitizing before truncation was not enough because truncation itself could reintroduce an invalid terminal state.
+
+### 2. Transient platform failure: Azure 429 throttling
+
+A later deployment attempt reached the correct Container App update step but Azure returned **429 Too Many Requests**. Re-running the failed deployment job completed successfully with no code change.
+
+That was not an application defect. Treating it differently from the naming failure prevented unnecessary code changes.
+
+The lesson was to classify failures before reacting:
+
+**deterministic/reproducible failure → fix the implementation**  
+**transient provider failure → retry, observe, and only redesign if it becomes systemic**
+
+After the naming fix was merged, the full chain passed:
+
+**CI → Azure deployment → live PSPC-4 acceptance**
+
+That final sequence is stronger evidence than a single green pipeline because it verifies both the deployment mechanism and the behavior of the running system.
+
 ## Use of AI
 
 AI was used as an engineering accelerator for:
@@ -131,7 +180,7 @@ AI was used as an engineering accelerator for:
 
 The most effective workflow became:
 
-**Requirement → implementation → automated verification → inspect the actual result → correct assumptions → document the outcome**
+**Requirement → implementation → automated verification → deploy → validate the live system → classify failures → correct assumptions → document the outcome**
 
 A major lesson was that AI can make fast progress inside a technical layer while still missing a broader acceptance criterion. Automated tests, source review, CI output, and the definition of done therefore remained authoritative.
 
@@ -147,7 +196,8 @@ I would also introduce the following immediately rather than during hardening:
 - frontend tests,
 - Flyway migrations,
 - least-privilege cloud identities,
-- branch-environment lifecycle management, and
+- branch-environment lifecycle management,
+- post-deployment acceptance automation, and
 - the final demo script.
 
 ## Outcome
@@ -156,7 +206,9 @@ The POC now demonstrates more than whether Java code can run.
 
 It demonstrates a repeatable path for taking a small feature from:
 
-**source code → automated tests → packaged artifact → observable runtime → cloud deployment**
+**source code → automated tests → packaged artifact → cloud deployment → live acceptance → observable runtime**
+
+The final validation also changed the definition of “done.” A green CI run proved the artifact was buildable; a green deployment proved Azure accepted it; the live restart/persistence test proved the system actually behaved correctly after deployment.
 
 The most important takeaway is:
 
