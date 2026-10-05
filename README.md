@@ -37,6 +37,7 @@ The Java package namespace is `io.github.corbetteweb.psisandbox`, keeping this p
 7. OpenAPI, Prometheus metrics, tracing instrumentation, structured logs, and access logs are available.
 8. CI installs the exact frontend lockfile, runs frontend unit tests, builds React, validates Bicep, verifies Java/Flyway tests, and builds the integrated Docker image on every branch.
 9. The Azure workflow can deploy each Git branch as its own Container App after the documented OIDC credentials and shared Bicep infrastructure are configured.
+10. A post-deployment PSPC-4 workflow validates the live `main` environment by checking UI/API/database health, creating a real widget, restarting the active Container App revision, and confirming Azure SQL persistence afterward.
 
 ## Check out
 
@@ -143,6 +144,19 @@ After the Azure resources and GitHub OIDC secrets exist, every branch push trigg
 7. publishes the branch URL in the GitHub Actions summary.
 
 Azure deployment is triggered only after a successful CI push run for the exact verified commit. Until Azure credentials are configured, the deployment workflow exits successfully with an explicit "deployment skipped" message instead of claiming a remote deployment.
+
+### Live PSPC-4 acceptance
+
+After a successful `main` Azure deployment, `.github/workflows/validate-live.yml` verifies the running system rather than stopping at deployment success. It:
+
+1. resolves the public `psi-main` Container App URL,
+2. verifies the React UI, `/api/hello`, `/api/status`, and `/actuator/health`,
+3. creates and reads a live widget through the deployed API/JPA/Azure SQL path,
+4. restarts the active Container App revision,
+5. verifies that the application/database recover and the widget still exists, and
+6. captures recent Container App console/access-log evidence.
+
+The final validation also uncovered a branch-environment naming edge case: truncation could leave a trailing hyphen and create an invalid Azure name containing `--`. Deployment and cleanup now normalize the prefix after truncation. A separate Azure `429 Too Many Requests` failure succeeded on retry and was treated as transient provider throttling rather than an application defect.
 
 ## AI retrospective
 
