@@ -8,7 +8,7 @@ The PSI sandbox was built as a deliberately small end-to-end learning slice. AI 
 
 AI was most effective when the desired outcome was concrete and verifiable: make the Maven wrapper reproducible, fix a CI permission failure, expose a health endpoint, add persistence, update tests, or translate an acceptance criterion into a repository change. GitHub Actions provided an objective check after each change, which prevented conversational confidence from being treated as proof. Keeping the repository intentionally small also made AI-generated changes easier to review.
 
-The strongest pattern was: define one vertical requirement, implement it, run CI, inspect the result, then update the project record. That produced a traceable progression from Hello World to validation, JPA persistence, metrics, Docker, React, and Azure-ready deployment.
+The strongest pattern was: define one vertical requirement, implement it, run CI, inspect the result, then update the project record. That produced a traceable progression from Hello World to validation, JPA persistence, metrics, Docker, React, Azure deployment, and finally a repeatable live acceptance workflow that restarts the deployed Container App and verifies Azure SQL persistence.
 
 ## Where AI needed correction
 
@@ -37,6 +37,30 @@ Provisioning the real sandbox showed most clearly where AI is strong and where i
 - **Remote evidence differs from local evidence.** Access logs written to files satisfied the requirement locally but never reached Log Analytics, because container files are ephemeral. Checking the live logs, not the configuration, revealed the gap.
 
 The common thread: AI was fast at producing and correcting infrastructure, but every assumption about the environment needed an observable check (a CLI query, a failing run, a live log) before it could be trusted.
+
+## Lessons from final live acceptance
+
+The final acceptance pass reinforced that a green build is not the same thing as a verified running system.
+
+A new post-deployment PSPC-4 workflow exercised the real Azure application end to end: public UI, Hello World, database status, live widget creation, Container App revision restart, persistence after restart, and recent log capture.
+
+That automation immediately exposed a workflow bug that earlier CI could not see. The branch `test/live-pspc4-validation` was converted into `psi-test-live-pspc4--8492e728`; truncation left a trailing hyphen and the added hash separator produced a forbidden double hyphen. The fix normalized the truncated prefix and aligned deployment and cleanup naming logic.
+
+A separate deployment later failed with Azure `429 Too Many Requests`. Retrying the same failed job succeeded without a code change. That distinction mattered: one failure was deterministic and required an implementation fix; the other was transient provider throttling and required retry/observation rather than speculative code changes.
+
+This produced another useful operating rule:
+
+**Do not react to a red pipeline until the failure has been classified.**
+
+For AI-assisted work specifically, this is important because AI can quickly generate a plausible “fix” for an external-service failure that does not actually require one. The safer sequence is:
+
+**inspect the exact failing step → read the platform error → reproduce or retry → decide whether the cause is code, configuration, or provider state → change only the layer that is actually responsible**
+
+The final successful chain was:
+
+**CI → Azure deploy → live acceptance**
+
+That is now the preferred evidence model for this POC.
 
 ## Remaining
 
