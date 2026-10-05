@@ -1,0 +1,186 @@
+name: Validate Live PSPC-4
+
+on:
+  workflow_run:
+    workflows: ["Deploy Azure"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: pspc4-live-main
+  cancel-in-progress: false
+
+env:
+  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'psisandbox-rg' }}
+  APP_NAME: psi-main
+
+jobs:
+  validate:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    environment: azure-sandbox
+
+    steps:
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Resolve deployed URL
+        id: app
+        shell: bash
+        run: |
+          FQDN="$(az containerapp show             -g "$AZURE_RESOURCE_GROUP"             -n "$APP_NAME"             --query properties.configuration.ingress.fqdn             -o tsv)"
+
+          if [[ -z "$FQDN" ]]; then
+            echo "Could not resolve the public Container App FQDN." >&2
+            exit 1
+          fi
+
+          echo "base_url=https://$FQDN" >> "$GITHUB_OUTPUT"
+          echo "Live application: https://$FQDN" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Validate public UI, Hello World, and database status
+        shell: bash
+        env:
+          BASE_URL: ${{ steps.app.outputs.base_url }}
+        run: |
+          wait_for_url() {
+            local url="$1"
+            for attempt in $(seq 1 30); do
+              if curl --fail --silent --show-error --max-time 20 "$url" > /tmp/response.txt; then
+                return 0
+              fi
+              echo "Waiting for $url (attempt $attempt/30)..."
+              sleep 5
+            done
+            return 1
+          }
+
+          wait_for_url "$BASE_URL/"
+          grep -q 'PSI Walking Skeleton' /tmp/response.txt
+
+          wait_for_url "$BASE_URL/api/hello"
+          jq -e '.message == "Hello world" and .status == "ok"' /tmp/response.txt
+
+          wait_for_url "$BASE_URL/api/status"
+          jq -e '.status == "UP" and .database == "UP"' /tmp/response.txt
+
+          wait_for_url "$BASE_URL/actuator/health"
+          jq -e '.status == "UP"' /tmp/response.txt
+
+          echo "PASS: Public UI responds" >> "$GITHUB_STEP_SUMMARY"
+          echo "PASS: /api/hello returns Hello world" >> "$GITHUB_STEP_SUMMARY"
+          echo "PASS: /api/status reports application UP / database UP" >> "$GITHUB_STEP_SUMMARY"
+          echo "PASS: /actuator/health reports UP" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create widget through the live vertical slice
+        id: widget
+        shell: bash
+        env:
+          BASE_URL: ${{ steps.app.outputs.base_url }}
+        run: |
+          WIDGET_NAME="PSPC-4 Live Validation ${GITHUB_RUN_ID}"
+          RESPONSE="$(curl --fail --silent --show-error             -X POST "$BASE_URL/api/widgets"             -H 'Content-Type: application/json'             --data "$(jq -n --arg name "$WIDGET_NAME" '{name: $name}')")"
+
+          WIDGET_ID="$(jq -r '.id // empty' <<< "$RESPONSE")"
+          if [[ -z "$WIDGET_ID" ]]; then
+            echo "Widget creation did not return an id." >&2
+            echo "$RESPONSE" >&2
+            exit 1
+          fi
+
+          LIST="$(curl --fail --silent --show-error "$BASE_URL/api/widgets")"
+          jq -e --arg name "$WIDGET_NAME" --argjson id "$WIDGET_ID"             'any(.[]; .id == $id and .name == $name)' <<< "$LIST"
+
+          echo "name=$WIDGET_NAME" >> "$GITHUB_OUTPUT"
+          echo "id=$WIDGET_ID" >> "$GITHUB_OUTPUT"
+          echo "PASS: Created widget #$WIDGET_ID through API/JPA/Azure SQL path" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Restart active Container App revision
+        id: restart
+        shell: bash
+        run: |
+          REVISION="$(az containerapp revision list             -g "$AZURE_RESOURCE_GROUP"             -n "$APP_NAME"             --query "[?properties.active].name | [0]"             -o tsv)"
+
+          if [[ -z "$REVISION" ]]; then
+            echo "Could not resolve an active revision." >&2
+            exit 1
+          fi
+
+          echo "revision=$REVISION" >> "$GITHUB_OUTPUT"
+          az containerapp revision restart             -g "$AZURE_RESOURCE_GROUP"             -n "$APP_NAME"             --revision "$REVISION"
+
+          echo "PASS: Restarted active revision $REVISION" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify database persistence after restart
+        shell: bash
+        env:
+          BASE_URL: ${{ steps.app.outputs.base_url }}
+          WIDGET_NAME: ${{ steps.widget.outputs.name }}
+          WIDGET_ID: ${{ steps.widget.outputs.id }}
+        run: |
+          ready=false
+          for attempt in $(seq 1 40); do
+            if STATUS="$(curl --fail --silent --show-error --max-time 20 "$BASE_URL/api/status" 2>/dev/null)" &&
+               jq -e '.status == "UP" and .database == "UP"' <<< "$STATUS" >/dev/null; then
+              ready=true
+              break
+            fi
+            echo "Waiting for restarted application (attempt $attempt/40)..."
+            sleep 5
+          done
+
+          if [[ "$ready" != "true" ]]; then
+            echo "Application did not recover after revision restart." >&2
+            exit 1
+          fi
+
+          LIST="$(curl --fail --silent --show-error "$BASE_URL/api/widgets")"
+          jq -e --arg name "$WIDGET_NAME" --argjson id "$WIDGET_ID"             'any(.[]; .id == $id and .name == $name)' <<< "$LIST"
+
+          echo "PASS: Database remained UP after revision restart" >> "$GITHUB_STEP_SUMMARY"
+          echo "PASS: Widget #$WIDGET_ID persisted across restart" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Capture recent application and access logs
+        if: always()
+        shell: bash
+        run: |
+          echo "### Recent Container App console logs" >> "$GITHUB_STEP_SUMMARY"
+
+          az containerapp logs show             -g "$AZURE_RESOURCE_GROUP"             -n "$APP_NAME"             --type console             --tail 80 > /tmp/container-logs.txt 2>&1 || true
+
+          tail -80 /tmp/container-logs.txt             | sed -E 's/(password|pwd|secret|token)=[^[:space:]]+/\1=[REDACTED]/Ig'             >> "$GITHUB_STEP_SUMMARY"
+
+          if grep -q '/api/widgets' /tmp/container-logs.txt; then
+            echo "PASS: Access-log evidence includes /api/widgets" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "INFO: Console logs captured; /api/widgets was not present in the most recent 80 lines." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Acceptance summary
+        shell: bash
+        env:
+          BASE_URL: ${{ steps.app.outputs.base_url }}
+          WIDGET_ID: ${{ steps.widget.outputs.id }}
+          REVISION: ${{ steps.restart.outputs.revision }}
+        run: |
+          {
+            echo "## PSPC-4 live acceptance passed"
+            echo ""
+            echo "- URL: $BASE_URL"
+            echo "- UI/API/DB health: PASS"
+            echo "- Live widget creation: PASS (#$WIDGET_ID)"
+            echo "- Active revision restart: PASS ($REVISION)"
+            echo "- Azure SQL persistence after restart: PASS"
+            echo "- CI/CD evidence: validation ran after a successful main Azure deployment"
+          } >> "$GITHUB_STEP_SUMMARY"
